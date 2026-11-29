@@ -1,5 +1,5 @@
 section .text
-; print 
+; print_str
 ; in 		rdi = *buffer, rsi = string len
 global print
 print_str:
@@ -21,8 +21,8 @@ print_str:
 	jne .next_char
 
 .print:
-	mov rax, SYS_write
-	mov rdi, STDOUT 
+	mov rax, sys_write
+	mov rdi, stdout 
 	mov rdx, rsi		; string len
 	mov rsi, rsp		; stack buffer
 	syscall
