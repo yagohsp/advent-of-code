@@ -1,0 +1,236 @@
+default rel
+
+%include "../consts.asm"
+%include "macros.asm"
+%include "utils.asm"
+
+PUZZLE_BUFFER_SIZE	equ	1024*1024
+
+section .rodata
+	filename	db	"puzzle.txt", NULL
+
+section .bss
+	cols			resq	1
+	rows			resq	1
+
+	puzzle			resb	PUZZLE_BUFFER_SIZE
+	puzzle_len		resq	1
+
+	left_map		resb	PUZZLE_BUFFER_SIZE
+	right_map		resb	PUZZLE_BUFFER_SIZE
+	top_map			resb	PUZZLE_BUFFER_SIZE
+	bottom_map		resb	PUZZLE_BUFFER_SIZE
+
+	visible_trees_count 	resq 	1
+
+section .text
+global _start
+_start:
+	sys_open filename, O_RDONLY
+	mov rdi, rax
+	sys_read rdi, puzzle, PUZZLE_BUFFER_SIZE
+
+	; get cols count
+	mov rdi, puzzle
+	call str_len
+	mov [cols], rax
+
+	lea rdi, [puzzle]
+	lea rsi, [puzzle]
+	cld
+
+.copy_line:
+	mov rcx, rax
+
+	cmp byte [rsi], 0
+	je .get_puzzle_len
+
+	rep movsb
+	inc rsi
+	inc qword [rows]
+	jmp .copy_line
+
+.get_puzzle_len:
+	mov byte [rdi], 0
+
+	; puzzle_len = rows * cols
+	mov rax, [rows]
+	imul rax, [cols]
+	mov [puzzle_len], rax
+
+
+	; map left to right and right to left maps
+	mov rdi, puzzle
+	mov rsi, left_map
+	mov rdx, 1
+	call write_horizontal_map
+
+	mov rdi, puzzle
+	add rdi, [puzzle_len]
+	dec rdi
+	mov rsi, right_map
+	add rsi, [puzzle_len]
+	dec rsi
+	mov rdx, -1
+	call write_horizontal_map
+
+	; map top to bottom and bottom to top maps
+	mov rdi, puzzle
+	mov rsi, top_map
+	mov rdx, 1
+	call write_vertical_map
+
+	mov rdi, puzzle
+	add rdi, [puzzle_len]
+	dec rdi
+	mov rsi, bottom_map
+	add rsi, [puzzle_len]
+	dec rsi
+	mov rdx, -1
+	call write_vertical_map
+
+
+	mov r12, 0	; col
+	mov r13, 0 	; row
+
+	mov r14, [cols]
+	dec r14
+	mov r15, [rows]
+	dec r15
+
+.next_tree:
+	cmp r12, 0
+	je .is_tree_visible
+
+	cmp r12, r14
+	je .is_tree_visible
+
+	cmp r13, 0
+	je .is_tree_visible
+
+	cmp r13, r15
+	je .is_tree_visible
+
+	mov rdi, r13
+	imul rdi, [cols]
+	add rdi, r12
+	call is_tree_visible
+	cmp rax, TRUE
+	jne .next_position
+
+.is_tree_visible:
+	inc qword [visible_trees_count]
+
+.next_position:
+	cmp r12, r14
+	jae .next_row
+	inc r12
+	jmp .next_tree
+
+.next_row:
+	mov r12, 0
+	inc r13
+
+	cmp r13, r15
+	jbe .next_tree
+
+.exit:
+	sub rsp, 8
+	mov rdi, [visible_trees_count]
+	mov rsi, rsp
+	call uint_to_str
+	mov rbx, rax
+
+	mov rdi, rsp
+	mov rsi, rbx
+	call print_str
+	
+	add rsp, 8
+
+	sys_exit 0
+
+; in 	rdi = *puzzle start, rsi = *map start, rdx = iterator operand
+write_horizontal_map:
+	mov r8d, [rows]
+
+.next_line:
+	mov r9d, [cols]
+	mov eax, '0'
+
+.next_tree:
+	mov byte [rsi], al
+
+	movzx r11d, byte [rdi]
+	cmp r11d, eax
+	cmova eax, r11d
+
+	add rdi, rdx
+	add rsi, rdx
+
+	dec r9
+	jnz .next_tree
+
+	dec r8
+	jnz .next_line
+
+	ret
+
+; in 	rdi = *puzzle start, rsi = *map start, rdx = iterator operand
+write_vertical_map:
+	xor r8d, r8d	; cols counter
+
+	mov r10, [rows]
+	imul r10, rdx
+
+.next_line:
+	mov r9, [rows]
+	mov eax, '0'
+
+	mov rcx, r8
+	imul rcx, rdx
+
+.next_tree:
+	mov byte [rsi + rcx], al
+
+	movzx r11d, byte [rdi + rcx]
+	cmp r11d, eax
+	cmova eax, r11d
+
+	add rcx, r10
+
+	dec r9
+	jnz .next_tree
+
+	inc r8
+	cmp r8, [rows]
+	jb .next_line
+
+	ret
+
+; in	rdi = tree index
+; out	rax = is tree visible boolean
+is_tree_visible:
+	movzx esi, byte [puzzle + rdi]
+
+	movzx edx, byte [left_map + rdi]
+	cmp rsi, rdx
+	ja .is_visible
+
+	movzx edx, byte [right_map + rdi]
+	cmp rsi, rdx
+	ja .is_visible
+
+	movzx edx, byte [top_map + rdi]
+	cmp rsi, rdx
+	ja .is_visible
+
+	movzx edx, byte [bottom_map + rdi]
+	cmp rsi, rdx
+	ja .is_visible
+
+	mov rax, FALSE
+	ret
+
+.is_visible:
+	mov rax, TRUE
+	ret
