@@ -1,0 +1,99 @@
+default rel
+
+%include "../consts.asm"
+%include "../macros.asm"
+%include "utils.asm"
+
+PUZZLE_BUFFER_SIZE	equ	1024*1024
+
+section .rodata
+	filename	db	"puzzle.txt", NULL
+
+section .bss
+	puzzle		resb	PUZZLE_BUFFER_SIZE
+	nums_array	resb	1000
+	top1		resq 	1
+	top2		resq	1
+	top3		resq	1
+	buffer		resb	100
+		
+section .text
+global _start
+_start:
+	sys_open filename, O_RDONLY
+	mov rbx, rax					; file descriptor
+	sys_read rbx, puzzle, PUZZLE_BUFFER_SIZE
+
+	lea rbx, puzzle
+
+.add_number:
+	cmp byte [rbx], NULL
+	je .end
+
+	mov rdi, rbx
+	call str_to_uint
+	mov rbx, rdi		; move to next number
+
+	lea rcx, [nums_array + rax]
+	inc byte [rcx]
+
+	mov rdi, rax
+	call check_for_top3
+
+	inc rbx			; jump LF
+	jmp .add_number
+
+.end:
+	mov rdi, [top1]
+	imul rdi, [top2]
+	imul rdi, [top3]
+	mov rsi, buffer
+	call print_uint
+
+	mov rdi, 0
+	sys_exit rdi
+
+; in	rdi = number
+check_for_top3:
+	cmp rdi, [top1]
+	je .ret
+	
+	movzx eax, byte [nums_array + rdi]
+	mov rcx, [top1]
+	cmp al, byte [nums_array + rcx]
+	jbe .try_top2
+
+	xchg rdi, [top1]
+	xchg rdi, [top2]
+	cmp rdi, [top1]
+	je .ret
+
+	mov [top3], rdi
+	ret
+
+.try_top2:
+	cmp rdi, [top2]
+	je .ret
+	
+	movzx eax, byte [nums_array + rdi]
+	mov rcx, [top2]
+	cmp al, byte [nums_array + rcx]
+	jbe .try_top3
+
+	xchg rdi, [top2]
+	mov [top3], rdi
+	ret
+
+.try_top3:
+	cmp rdi, [top3]
+	je .ret
+	
+	movzx eax, byte [nums_array + rdi]
+	mov rcx, [top3]
+	cmp al, byte [nums_array + rcx]
+	jbe .ret
+
+	mov [top3], rdi
+
+.ret:
+	ret
